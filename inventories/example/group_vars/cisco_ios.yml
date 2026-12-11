@@ -3,6 +3,14 @@ ansible_connection: ansible.netcommon.network_cli
 ansible_network_os: cisco.ios.ios
 ansible_user: "{{ vault_ios_username }}"
 ansible_password: "{{ vault_ios_password }}"
-ansible_become: true
-ansible_become_method: ansible.netcommon.enable
-ansible_become_password: "{{ vault_ios_enable_secret }}"
+
+# Recommended: give the automation user privilege 15 with "aaa authorization exec default
+# local" (or your TACACS/RADIUS equivalent), so sessions start in privileged mode and no
+# enable password is needed.
+#
+# If your devices do need "enable", uncomment these. Note: ansible.netcommon <= 8.8.0's
+# enable plugin fails on ansible-core 2.22 ("cannot enable 'secret' with type None");
+# use ansible-core 2.21 for those runs until the collection is fixed.
+# ansible_become: true
+# ansible_become_method: ansible.netcommon.enable
+# ansible_become_password: "{{ vault_ios_enable_secret }}"
