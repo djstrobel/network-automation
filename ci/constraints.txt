@@ -1,0 +1,7 @@
+# Exact tool versions for CI, so a pipeline gives the same answer as the pre-commit hooks
+# (keep in step with the revs in .pre-commit-config.yaml). requirements-dev.txt keeps the
+# ranges for people's own virtualenvs; CI installs with: pip install -c ci/constraints.txt
+ansible-core==2.22.1
+ansible-lint==26.11.1
+yamllint==1.38.0
+ruff==0.17.7

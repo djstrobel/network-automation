@@ -7,14 +7,26 @@ stages:
 default:
   image: python:3.13-slim
   cache:
-    key: pip
-    paths: [.cache/pip]
+    key:
+      files: [ci/constraints.txt, requirements.yml]
+    paths: [.cache/pip, .cache/collections]
+  # Network hiccups (PyPI, Galaxy) are retried in place; a job that fails for runner or
+  # infrastructure reasons is retried once. A real lint or test failure is never retried.
   before_script:
-    - pip install -r requirements-dev.txt
-    - ansible-galaxy collection install -r requirements.yml
+    - pip install -c ci/constraints.txt -r requirements-dev.txt
+    - >-
+      for i in 1 2 3; do ansible-galaxy collection install -r requirements.yml && break;
+      [ "$i" = 3 ] && exit 1; echo "Galaxy install failed, retrying in $((i * 10)) s"; sleep $((i * 10)); done
+  retry:
+    max: 1
+    when: [runner_system_failure, stuck_or_timeout_failure, api_failure, scheduler_failure, unknown_failure]
 
 variables:
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PIP_RETRIES: "5"
+  PIP_DEFAULT_TIMEOUT: "30"
+  # Collections live in the cache, so ansible-lint finds them instead of fetching its own
+  ANSIBLE_COLLECTIONS_PATH: "$CI_PROJECT_DIR/.cache/collections"
   # GitLab's Docker executor checks the repo out world-writable, and Ansible then ignores
   # ./ansible.cfg for safety (no roles_path, so roles are "not found"). An explicit
   # ANSIBLE_CONFIG is always honoured.
@@ -62,6 +74,9 @@ gitleaks:
     entrypoint: [""]
   cache: []
   before_script: []
+  retry:
+    max: 1
+    when: [runner_system_failure, stuck_or_timeout_failure, api_failure, scheduler_failure, unknown_failure]
   variables:
     GIT_DEPTH: 0              # scan the whole history
   script:

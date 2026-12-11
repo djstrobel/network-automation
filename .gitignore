@@ -18,3 +18,6 @@ vault.yml
 
 # Config backups contain real topology; keep them in a private repo or artifact store
 backups/
+
+# CI caches (pip, Galaxy collections)
+.cache/

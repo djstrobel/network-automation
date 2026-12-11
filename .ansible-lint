@@ -4,6 +4,7 @@ profile: production
 exclude_paths:
   - .venv/
   - .ansible/
+  - .cache/
   - .github/
   - .gitlab-ci.yml
   - .pre-commit-config.yaml
