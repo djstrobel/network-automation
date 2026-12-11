@@ -19,7 +19,7 @@ U3 = "00000000-0000-4000-8000-000000000003"
 
 
 class FakeApi:
-    def __init__(self, fail_on=None, unreachable_after_apply=False):
+    def __init__(self, fail_on=None, unreachable_after_apply=False, savepoints=True):
         self.rules = {
             U1: {"description": "Legacy VPN IKE 500", "enabled": "1", "sequence": "141"},
             U2: {"description": "Legacy VPN ESP", "enabled": "1", "sequence": "151"},
@@ -29,6 +29,8 @@ class FakeApi:
         self.fail_on = fail_on
         self.unreachable = False
         self.unreachable_after_apply = unreachable_after_apply
+        self.savepoints = savepoints  # False: OPNsense 26.7+, the savepoint API is gone
+        self.added = 0
 
     def call(self, path, body=None):
         self.calls.append(path)
@@ -44,6 +46,8 @@ class FakeApi:
             rows = [{"uuid": u, **r} for u, r in self.rules.items() if phrase.lower() in r["description"].lower()]
             return {"rows": rows}
         if path == "firewall/filter/savepoint":
+            if not self.savepoints:
+                raise osc.ApiError("firewall/filter/savepoint: HTTP 404", status=404)
             return {"revision": "1700000000.1"}
         if path.startswith("firewall/filter/toggle_rule/"):
             _, _, _, uuid, enabled = path.split("/")
@@ -53,9 +57,11 @@ class FakeApi:
             self.rules.pop(path.rsplit("/", 1)[1])
             return {"result": "deleted"}
         if path == "firewall/filter/add_rule":
-            self.rules["new"] = body["rule"]
-            return {"result": "saved", "uuid": "new"}
-        if path.startswith("firewall/filter/apply/"):
+            self.added += 1
+            uuid = f"new-{self.added}"
+            self.rules[uuid] = dict(body["rule"])
+            return {"result": "saved", "uuid": uuid}
+        if path == "firewall/filter/apply" or path.startswith("firewall/filter/apply/"):
             self.unreachable = self.unreachable_after_apply
             return {"status": "OK"}
         return {"status": "ok"}
@@ -91,7 +97,7 @@ def test_dry_run_changes_nothing(change_file):
 def test_apply_with_yes_keeps_when_healthy(change_file):
     api = FakeApi()
     assert osc.main([change_file(STANDARD), "--apply", "--yes", "--settle", "0"], api=api) == 0
-    assert api.rules[U1]["enabled"] == "0" and U2 not in api.rules and "new" in api.rules
+    assert api.rules[U1]["enabled"] == "0" and U2 not in api.rules and "new-1" in api.rules
     assert "firewall/filter/cancel_rollback/1700000000.1" in api.calls
     assert not any(c.startswith("firewall/filter/revert/") for c in api.calls)
 
@@ -179,3 +185,86 @@ def test_description_must_match_exactly_one_rule(change_file, desc):
     api.rules["dup2"] = {"description": "Legacy VPN", "enabled": "1", "sequence": "2"}
     assert osc.main([change_file([{"action": "disable", "description": desc}]), "--apply", "--yes"], api=api) == 1
     assert "firewall/filter/savepoint" not in api.calls and api.mutations() == []
+
+
+# --- OPNsense 26.7+: no savepoint API, the script rolls back itself ---------------------------
+
+
+def descriptions(api):
+    return sorted(r["description"] for r in api.rules.values())
+
+
+def test_no_savepoint_api_falls_back_to_client_side(change_file, capsys):
+    api = FakeApi(savepoints=False)
+    assert osc.main([change_file(STANDARD), "--apply", "--yes", "--settle", "0"], api=api) == 0
+    assert api.rules[U1]["enabled"] == "0" and U2 not in api.rules and "new-1" in api.rules
+    assert "firewall/filter/apply" in api.calls
+    assert "No firewall-side rollback" in capsys.readouterr().out
+
+
+def test_client_side_no_confirmation_restores_everything(change_file, monkeypatch):
+    api = FakeApi(savepoints=False)
+    before = descriptions(api)
+    monkeypatch.setattr(osc, "ask", lambda *a, **k: False)
+    assert osc.main([change_file(STANDARD), "--apply", "--settle", "0"], api=api) == 2
+    assert api.rules[U1]["enabled"] == "1"  # re-enabled
+    assert descriptions(api) == before  # deleted rule back, added rule gone
+    restored = next(r for r in api.rules.values() if r["description"] == "Legacy VPN ESP")
+    assert restored["sequence"] == "151"
+    assert api.calls.count("firewall/filter/apply") == 2  # the change, then the rollback
+
+
+def test_client_side_failed_health_check_restores(change_file):
+    api = FakeApi(savepoints=False, unreachable_after_apply=True)
+    api_rules_before = descriptions(api)
+    rc = osc.main([change_file(STANDARD), "--apply", "--yes", "--settle", "0"], api=api)
+    # verifying the re-added rule needs search_rule, which this fake keeps unreachable
+    assert rc == 3
+    assert api.rules[U1]["enabled"] == "1" and descriptions(api) == api_rules_before
+
+
+def test_client_side_error_mid_change_undoes_what_was_done(change_file):
+    api = FakeApi(savepoints=False, fail_on="firewall/filter/del_rule/")
+    assert osc.main([change_file(STANDARD), "--apply", "--yes", "--settle", "0"], api=api) == 1
+    assert api.rules[U1]["enabled"] == "1" and U2 in api.rules and "new-1" not in api.rules
+
+
+def test_client_side_ctrl_c_restores(change_file, monkeypatch):
+    api = FakeApi(savepoints=False)
+
+    def interrupted(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(osc, "ask", interrupted)
+    assert osc.main([change_file(STANDARD), "--apply", "--settle", "0"], api=api) == 2
+    assert api.rules[U1]["enabled"] == "1" and "new-1" not in api.rules
+
+
+def test_forced_client_side_never_takes_a_savepoint(change_file):
+    api = FakeApi()
+    args = [change_file(STANDARD), "--apply", "--yes", "--settle", "0", "--rollback", "client"]
+    assert osc.main(args + ["--confirm-timeout", "120"], api=api) == 0
+    assert "firewall/filter/savepoint" not in api.calls
+
+
+def test_forced_server_side_fails_cleanly_without_savepoints(change_file):
+    api = FakeApi(savepoints=False)
+    args = [change_file(STANDARD), "--apply", "--yes", "--rollback", "server"]
+    assert osc.main(args, api=api) == 1
+    assert api.mutations() == []
+
+
+def test_flatten_turns_option_fields_into_selected_keys():
+    rule = {
+        "enabled": "1",
+        "interface": {"lan": {"value": "LAN", "selected": 1}, "wan": {"value": "WAN", "selected": 0}},
+        "protocol": {"any": {"value": "any", "selected": 0}, "TCP": {"value": "TCP", "selected": "1"}},
+        "categories": {},
+    }
+    assert osc.flatten(rule) == {"enabled": "1", "interface": "lan", "protocol": "TCP"}
+
+
+def test_rules_to_the_firewall_itself_are_flagged():
+    assert osc.targets_firewall({"destination_net": "(self)"})
+    assert osc.targets_firewall({"destination_net": {"(self)": {"value": "This Firewall", "selected": 1}}})
+    assert not osc.targets_firewall({"destination_net": "lan"})

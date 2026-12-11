@@ -21,7 +21,7 @@ Built with AI pair-programming (Claude); every piece designed and reviewed by me
 | [`playbooks/proxmox_vm_nic_move.yml`](playbooks/proxmox_vm_nic_move.yml) | Moves a VM's NICs between bridges / VLAN tags live, one at a time | Change-window shape: pre-checks (VLAN seen on the trunk, MAC matches), change, post-checks (nothing pending, tap in the right VLAN), `vm_nic_move_mode=rollback` |
 | [`netbox/seed.yml`](netbox/seed.yml) | Seeds NetBox with VLANs, prefixes, devices, interfaces, cables, cluster, VMs, IPs | Source of truth as code, idempotent, never deletes |
 | [`netbox/netbox_sync.py`](netbox/netbox_sync.py) | Keeps NetBox's VMs (and optionally DHCP leases) in step with Proxmox | Writes only real differences, never deletes (marks offline / deprecated), won't fight the seed or hand edits; dry-run mode |
-| [`scripts/opnsense_safe_change.py`](scripts/opnsense_safe_change.py) | Applies firewall rule changes from a JSON change file | Dry run by default; guards against rules edited since the change was written; OPNsense savepoint with 60 s automatic rollback, health check, explicit confirmation |
+| [`scripts/opnsense_safe_change.py`](scripts/opnsense_safe_change.py) | Applies firewall rule changes from a JSON change file | Dry run by default; guards against rules edited since the change was written; automatic rollback (OPNsense savepoint on ≤ 26.1; on 26.7+, which removed that API, the script snapshots and restores the rules itself and verifies), health check, explicit confirmation |
 
 ## Design choices
 
@@ -35,7 +35,8 @@ Built with AI pair-programming (Claude); every piece designed and reviewed by me
   pauses between NICs; the firewall tool rolls itself back unless a human (or a health
   check) confirms.
 - **Rollback is a mode, not a plan.** The NIC move has `vm_nic_move_mode=rollback`; the
-  firewall tool reverts to the savepoint on any failure.
+  firewall tool reverts on any failure, unconfirmed change or Ctrl-C, and checks the
+  revert took.
 - **No secrets in the repo, or in the logs.** Credentials come from Ansible Vault or
   environment variables. Device output that holds secrets is `no_log`. Backups are redacted,
   and a separate leak check blocks the write if redaction missed something. gitleaks runs in
@@ -91,6 +92,7 @@ export OPNSENSE_URL=https://192.0.2.1 OPNSENSE_API_KEY=... OPNSENSE_API_SECRET=.
 scripts/opnsense_safe_change.py --find "LAB TEST"                         # look up rules (uuid, state)
 scripts/opnsense_safe_change.py examples/opnsense_change.json            # dry run
 scripts/opnsense_safe_change.py examples/opnsense_change.json --apply    # apply, confirm or roll back
+# --rollback auto|server|client: auto uses the savepoint API when the firewall has it
 ```
 
 ### NetBox
