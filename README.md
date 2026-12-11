@@ -9,6 +9,8 @@ Everything here is adapted from automation I run against real equipment. Hostnam
 addresses and credentials are replaced with documentation values (`example.com`,
 RFC 5737 `192.0.2.0/24`, `10.20.0.0/16`).
 
+Built with AI pair-programming (Claude); every piece designed and reviewed by me, with tests run in CI.
+
 ## What's here
 
 | Path | What it does | What it shows |
