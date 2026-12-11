@@ -15,6 +15,10 @@ default:
 
 variables:
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  # GitLab's Docker executor checks the repo out world-writable, and Ansible then ignores
+  # ./ansible.cfg for safety (no roles_path, so roles are "not found"). An explicit
+  # ANSIBLE_CONFIG is always honoured.
+  ANSIBLE_CONFIG: "$CI_PROJECT_DIR/ansible.cfg"
 
 yamllint:
   stage: lint

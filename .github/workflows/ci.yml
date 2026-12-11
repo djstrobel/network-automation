@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Same as GitLab: never depend on Ansible picking up ./ansible.cfg from the working directory
+  ANSIBLE_CONFIG: ${{ github.workspace }}/ansible.cfg
+
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
