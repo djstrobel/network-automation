@@ -37,6 +37,15 @@
       {{ vm_nic_move_nic.mac | default('') }}. Nothing was changed for it.
     quiet: true
 
+- name: Show the plan for {{ vm_nic_move_nic.name }}
+  ansible.builtin.debug:
+    msg: >-
+      {{ vm_nic_move_nic.name }}: bridge={{ vm_nic_move_current.opts.bridge | default('?') }}
+      tag={{ vm_nic_move_current.opts.tag | default('none') }} ->
+      bridge={{ vm_nic_move_want.bridge }} tag={{ vm_nic_move_want.tag | default('none') }}
+      {{ ('(would run: qm set ' ~ vm_nic_move_vmid ~ ' --' ~ vm_nic_move_nic.name ~ ' ' ~ vm_nic_move_desired ~ ')')
+         if vm_nic_move_needed | bool else '(already there, nothing to do)' }}
+
 - name: Move {{ vm_nic_move_nic.name }}
   ansible.builtin.command: "qm set {{ vm_nic_move_vmid }} --{{ vm_nic_move_nic.name }} {{ vm_nic_move_desired }}"
   changed_when: true
