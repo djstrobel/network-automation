@@ -1,0 +1,20 @@
+# Python / tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Ansible runtime
+.ansible/
+collections/
+*.retry
+
+# Secrets: only the *.example files are committed
+vault.yml
+**/group_vars/**/vault.yml
+.vault_pass*
+*.env
+
+# Config backups contain real topology; keep them in a private repo or artifact store
+backups/

@@ -1,0 +1,13 @@
+---
+# Site-wide values shared by several roles.
+site_domain: example.com
+
+# VLAN plan (sample). Used for documentation and by the switch_trunks pre-checks.
+site_vlans:
+  10: USERS
+  20: SERVERS
+  30: IOT
+  40: GUEST
+  99: MGMT
+  901: WAN-A
+  902: WAN-B

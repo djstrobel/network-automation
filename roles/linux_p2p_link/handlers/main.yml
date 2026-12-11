@@ -1,0 +1,11 @@
+---
+- name: Reload networking
+  ansible.builtin.command: ifreload -a
+  register: linux_p2p_link_reload
+  changed_when: true
+  failed_when:
+    - linux_p2p_link_reload.rc != 0
+    - >-
+      linux_p2p_link_reload.stderr_lines
+      | reject('search', linux_p2p_link_benign_ifreload_warnings | map('regex_escape') | join('|'))
+      | list | length > 0

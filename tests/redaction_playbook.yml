@@ -1,0 +1,26 @@
+---
+# Runs the cisco_config_backup role's redaction tasks under real Ansible (no device needed)
+# against the fixture config: ansible-playbook tests/redaction_playbook.yml
+- name: Redaction integration test
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    cisco_config_backup_raw:
+      stdout:
+        - "{{ lookup('ansible.builtin.file', playbook_dir ~ '/fixtures/ios_running_config.txt') }}"
+    cisco_config_backup_no_log: false
+  tasks:
+    - name: Run the role's redaction tasks
+      ansible.builtin.include_role:
+        name: cisco_config_backup
+        tasks_from: redact.yml
+
+    - name: No fake secret may survive, and the structure must
+      ansible.builtin.assert:
+        that:
+          - cisco_config_backup_clean is not search('FAKE-')
+          - cisco_config_backup_clean is search('(?m)^enable secret 9 <REDACTED>$')
+          - cisco_config_backup_clean is search('(?m)^key chain OSPF-KEYS$')
+          - cisco_config_backup_clean is not search('Current configuration')
+          - cisco_config_backup_leaks | length == 0

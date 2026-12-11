@@ -1,0 +1,85 @@
+---
+# Sample site for netbox/seed.yml. Addresses: RFC 5737 for management, 10.20.0.0/16 for
+# user VLANs. Copy this file, edit it for your site, and pass it with -e @file.
+
+netbox_seed_site: {name: Lab-1, slug: lab-1}
+netbox_seed_tag: {name: ansible-seeded, slug: ansible-seeded, color: 9e9e9e, description: "Created by netbox/seed.yml"}
+
+# ---------- IPAM ----------
+netbox_seed_vlans:
+  - {vid: 10,  name: USERS,   description: "Wired and wireless users"}
+  - {vid: 20,  name: SERVERS, description: "Servers and VMs"}
+  - {vid: 30,  name: IOT,     description: "IoT, internet only"}
+  - {vid: 40,  name: GUEST,   description: "Guest Wi-Fi, internet only"}
+  - {vid: 99,  name: MGMT,    description: "Device management"}
+  - {vid: 901, name: WAN-A,   description: "Primary ISP handoff -> firewall"}
+  - {vid: 902, name: WAN-B,   description: "Backup ISP handoff -> firewall"}
+
+netbox_seed_prefixes:
+  - {prefix: 10.20.10.0/24,  vlan: 10, description: "Users, gateway .1"}
+  - {prefix: 10.20.20.0/24,  vlan: 20, description: "Servers, gateway .1"}
+  - {prefix: 10.20.30.0/24,  vlan: 30, description: "IoT, gateway .1"}
+  - {prefix: 10.20.40.0/24,  vlan: 40, description: "Guest, gateway .1"}
+  - {prefix: 192.0.2.0/24,   vlan: 99, description: "Management (RFC 5737 sample)"}
+  - {prefix: 10.99.0.0/30,   description: "pve-01 <-> pve-02 direct link (MTU 9000)"}
+
+# ---------- device catalog ----------
+netbox_seed_roles:
+  - {name: Switch,      slug: switch,      color: 4caf50}
+  - {name: Hypervisor,  slug: hypervisor,  color: 2196f3}
+  - {name: Firewall,    slug: firewall,    color: f44336, vm_role: true}
+  - {name: DNS,         slug: dns,         color: 00bcd4, vm_role: true}
+
+netbox_seed_device_types:
+  - {manufacturer: Cisco,   model: Catalyst 9300-48P, slug: c9300-48p}
+  - {manufacturer: Generic, model: 1U Server,         slug: generic-1u-server}
+
+netbox_seed_devices:
+  - {name: sw-access-01, role: switch,     device_type: c9300-48p}
+  - {name: pve-01,       role: hypervisor, device_type: generic-1u-server}
+  - {name: pve-02,       role: hypervisor, device_type: generic-1u-server}
+
+# ---------- interfaces (type = NetBox interface type slug) ----------
+netbox_seed_interfaces:
+  - {device: sw-access-01, name: Vlan99, type: virtual, mgmt_only: true, ip: 192.0.2.11/24, primary: true}
+  - device: sw-access-01
+    name: TenGigabitEthernet1/1/1
+    type: 10gbase-x-sfpp
+    mode: tagged
+    vlans: [10, 20, 30, 40, 99, 901, 902]
+    description: "pve-01 trunk"
+  - device: sw-access-01
+    name: TenGigabitEthernet1/1/2
+    type: 10gbase-x-sfpp
+    mode: tagged
+    vlans: [10, 20, 30, 40, 99, 901, 902]
+    description: "pve-02 trunk"
+  - {device: sw-access-01, name: GigabitEthernet1/0/47, type: 1000base-t, mode: access, untagged_vlan: 901, description: "WAN-A handoff, EEE off"}
+  - {device: sw-access-01, name: GigabitEthernet1/0/48, type: 1000base-t, mode: access, untagged_vlan: 902, description: "WAN-B handoff, EEE off"}
+  - {device: pve-01, name: vmbr0.99,  type: virtual, ip: 192.0.2.31/24, primary: true}
+  - {device: pve-01, name: enp1s0f0,  type: 10gbase-x-sfpp, description: "vmbr0 trunk"}
+  - {device: pve-01, name: enp1s0f1,  type: 10gbase-x-sfpp, description: "Direct link to pve-02, MTU 9000", ip: 10.99.0.1/30}
+  - {device: pve-02, name: vmbr0.99,  type: virtual, ip: 192.0.2.32/24, primary: true}
+  - {device: pve-02, name: enp1s0f0,  type: 10gbase-x-sfpp, description: "vmbr0 trunk"}
+  - {device: pve-02, name: enp1s0f1,  type: 10gbase-x-sfpp, description: "Direct link to pve-01, MTU 9000", ip: 10.99.0.2/30}
+
+netbox_seed_cables:
+  - {a_device: sw-access-01, a_if: TenGigabitEthernet1/1/1, b_device: pve-01, b_if: enp1s0f0, label: "pve-01 trunk"}
+  - {a_device: sw-access-01, a_if: TenGigabitEthernet1/1/2, b_device: pve-02, b_if: enp1s0f0, label: "pve-02 trunk"}
+  - {a_device: pve-01, a_if: enp1s0f1, b_device: pve-02, b_if: enp1s0f1, label: "direct link"}
+
+# ---------- virtualization ----------
+netbox_seed_cluster: {name: lab, type: Proxmox VE, devices: [pve-01, pve-02]}
+
+netbox_seed_vms:
+  - name: fw-01
+    vmid: 100
+    role: firewall
+    interfaces:
+      - {name: lan, ip: 10.20.20.1/24, description: "SERVERS gateway"}
+      - {name: users, ip: 10.20.10.1/24, description: "USERS gateway"}
+  - name: dns-01
+    vmid: 101
+    role: dns
+    interfaces:
+      - {name: eth0, ip: 10.20.20.53/24, dns_name: dns-01.example.com}

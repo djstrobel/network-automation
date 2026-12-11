@@ -1,0 +1,11 @@
+# Control node and CI tooling. Install into a virtualenv:
+#   python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
+ansible-core>=2.18,<2.23
+ansible-lint>=26.11,<27
+yamllint>=1.38,<2
+ruff>=0.17,<0.18
+pytest>=9.0,<10
+PyYAML>=6.0,<7
+pynetbox>=7.4,<8      # used by the netbox.netbox modules at run time
+paramiko>=3.4,<5      # fallback SSH transport for network_cli when ansible-pylibssh is absent
+pre-commit>=4.0,<5

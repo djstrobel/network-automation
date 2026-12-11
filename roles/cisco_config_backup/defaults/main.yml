@@ -1,0 +1,52 @@
+---
+# Where backups land on the control node: <dir>/<inventory_hostname>/
+cisco_config_backup_dir: "{{ playbook_dir }}/../backups"
+
+# Saved for every device
+cisco_config_backup_config_command: show running-config
+
+# Extra operational state saved to state.txt (empty = skip). Set per group, e.g. switches.
+cisco_config_backup_state_commands: []
+
+# Lines that change on every run without a real config change. Dropping them keeps the
+# backup idempotent: the file (and its git diff) only changes when the config does.
+cisco_config_backup_volatile_lines:
+  - '^Building configuration\.\.\.$'
+  - '^Current configuration : \d+ bytes$'
+  - '^! Last configuration change at .*$'
+  - '^! NVRAM config last updated at .*$'
+  - '^! No configuration change since last restart$'
+  - '^ntp clock-period \d+$'
+
+# Secret redaction. Each pattern keeps group 1 (the keyword and encryption type) and
+# replaces the value after it with <REDACTED>. Applied in order, multiline.
+# Covered: enable/username secrets and passwords (types 0/5/7/8/9), line passwords,
+# RADIUS/TACACS keys and server-keys, key-chain key-strings, IKE/ISAKMP pre-shared keys,
+# the type-6 master key,
+# Wi-Fi PSKs (IOS-XE WLC and classic), SNMP communities and SNMPv3 auth/priv keys.
+cisco_config_backup_redact_patterns:
+  # "<keyword> <type> <value>"  e.g. enable secret 9 x, password 7 x, key 7 x, server-key 7 x
+  - '((?:secret|password|key|server-key|key-string|pre-shared-key)[ \t]+[0-9]{1,2})[ \t]+(?!<REDACTED>)\S+'
+  # "<keyword> <value>" with no type digit; the look-aheads skip non-secret words
+  # (key chain, crypto key generate, password encryption aes, ...)
+  # yamllint disable-line rule:line-length
+  - '((?:^|[ \t])(?:secret|password|key|server-key|key-string|pre-shared-key))[ \t]+(?![0-9]{1,2}(?:[ \t]|$))(?!<REDACTED>)(?!(?:address|chain|config-key|generate|interval|encryption|encrypt|zeroize|import|export|storage)\b)\S+'
+  # Wi-Fi PSKs: IOS-XE WLC "security wpa psk set-key ascii 0 x", classic "wpa-psk ascii 0 x"
+  - '((?:set-key|wpa-psk)[ \t]+(?:ascii|hex)[ \t]+[0-9])[ \t]+(?!<REDACTED>)\S+'
+  # "key config-key password-encrypt <value>" (master key for type-6 encryption)
+  - '(key config-key password-encrypt)[ \t]+(?!<REDACTED>)\S+'
+  # SNMP
+  - '(snmp-server community)[ \t]+(?!<REDACTED>)\S+'
+  - '(snmp-server user[ \t]+\S+[ \t]+\S+(?:[ \t]+remote[ \t]+\S+)?[ \t]+v3(?:[ \t]+encrypted)?[ \t]+auth[ \t]+\S+)[ \t]+(?!<REDACTED>)\S+'
+  - '([ \t]priv[ \t]+(?:des|3des|aes[ \t]+\d+))[ \t]+(?!<REDACTED>)\S+'
+
+# After redaction, any line still matching this is treated as a leak and the run fails
+# before anything is written. Note the alternation: a type digit must be followed by a
+# value, so "secret 9 <REDACTED>" is NOT a match (an optional type group would let the
+# regex backtrack and flag the digit itself as the secret).
+# yamllint disable-line rule:line-length
+cisco_config_backup_leak_pattern: '(?:^|[ \t])(?:secret|password|password-encrypt|key|server-key|key-string|pre-shared-key|community)[ \t]+(?:[0-9]{1,2}[ \t]+(?!<REDACTED>)\S|(?![0-9]{1,2}(?:[ \t]|$))(?!<REDACTED>)(?!(?:address|chain|config-key|generate|interval|encryption|encrypt|zeroize|import|export|storage)\b)\S)'
+cisco_config_backup_fail_on_leak: true
+
+# Hide raw device output (it holds secrets) from logs and -v output
+cisco_config_backup_no_log: true

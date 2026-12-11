@@ -1,0 +1,43 @@
+---
+# One NIC of playbooks/proxmox_vm_nic_move.yml. Parses the current "netN:" line into its
+# options, changes only bridge and tag, and keeps everything else (model, MAC, firewall,
+# queues, rate, ...) exactly as it was.
+- name: Work out the current and wanted settings for {{ vm_nic_move_nic.name }}
+  ansible.builtin.set_fact:
+    vm_nic_move_current: "{{ current }}"
+    vm_nic_move_want: "{{ want }}"
+    vm_nic_move_needed: >-
+      {{ current.opts.bridge | default('') != want.bridge
+         or current.opts.tag | default('') | string != want.tag | default('') | string }}
+    vm_nic_move_desired: >-
+      {%- set ns = namespace(parts=[current.model]) -%}
+      {%- for key, value in current.opts.items() if key not in ['bridge', 'tag'] -%}
+      {%-   set ns.parts = ns.parts + [key ~ '=' ~ value] -%}
+      {%- endfor -%}
+      {{ (ns.parts + ['bridge=' ~ want.bridge] + (['tag=' ~ want.tag] if want.tag is defined else [])) | join(',') }}
+  vars:
+    line: >-
+      {{ (vm_nic_move_config.stdout_lines | select('match', '^' ~ vm_nic_move_nic.name ~ ': ') | first | default(''))
+         | regex_replace('^' ~ vm_nic_move_nic.name ~ ': ', '') }}
+    parts: "{{ line.split(',') }}"
+    current:
+      model: "{{ parts[0] }}"
+      opts: "{{ dict(parts[1:] | select('search', '=') | map('split', '=')) }}"
+    want: "{{ vm_nic_move_nic[vm_nic_move_mode] }}"
+
+- name: Refuse if the NIC is missing or is not the one we expect
+  ansible.builtin.assert:
+    that:
+      - vm_nic_move_current.model | length > 0
+      - >-
+        vm_nic_move_nic.mac is not defined
+        or (vm_nic_move_nic.mac | lower) in (vm_nic_move_current.model | lower)
+    fail_msg: >-
+      {{ vm_nic_move_nic.name }} on VM {{ vm_nic_move_vmid }} is missing or its MAC is not
+      {{ vm_nic_move_nic.mac | default('') }}. Nothing was changed for it.
+    quiet: true
+
+- name: Move {{ vm_nic_move_nic.name }}
+  ansible.builtin.command: "qm set {{ vm_nic_move_vmid }} --{{ vm_nic_move_nic.name }} {{ vm_nic_move_desired }}"
+  changed_when: true
+  when: vm_nic_move_needed | bool

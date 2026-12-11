@@ -1,0 +1,46 @@
+---
+- name: Ensure the local backup directory exists
+  ansible.builtin.file:
+    path: "{{ cisco_config_backup_dir }}/{{ inventory_hostname }}"
+    state: directory
+    mode: "0750"
+  delegate_to: localhost
+  become: false
+
+- name: Capture the running configuration
+  cisco.ios.ios_command:
+    commands:
+      - "{{ cisco_config_backup_config_command }}"
+  register: cisco_config_backup_raw
+  no_log: "{{ cisco_config_backup_no_log }}"
+
+- name: Redact and check
+  ansible.builtin.import_tasks: redact.yml
+
+- name: Save the running configuration
+  ansible.builtin.copy:
+    content: "{{ cisco_config_backup_clean }}\n"
+    dest: "{{ cisco_config_backup_dir }}/{{ inventory_hostname }}/running_config.txt"
+    mode: "0640"
+  delegate_to: localhost
+  become: false
+
+- name: Capture operational state
+  cisco.ios.ios_command:
+    commands: "{{ cisco_config_backup_state_commands }}"
+  register: cisco_config_backup_state
+  when: cisco_config_backup_state_commands | length > 0
+
+- name: Save operational state
+  ansible.builtin.copy:
+    content: |
+      {% for cmd in cisco_config_backup_state_commands %}
+      === {{ cmd | upper }} ===
+      {{ cisco_config_backup_state.stdout[loop.index0] }}
+
+      {% endfor %}
+    dest: "{{ cisco_config_backup_dir }}/{{ inventory_hostname }}/state.txt"
+    mode: "0640"
+  delegate_to: localhost
+  become: false
+  when: cisco_config_backup_state_commands | length > 0

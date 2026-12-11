@@ -1,0 +1,22 @@
+---
+# A second pass in check mode must find nothing to change: proves the switch now holds
+# exactly the declared state (and that the role is idempotent).
+- name: Re-apply in check mode; expect no changes
+  cisco.ios.ios_l2_interfaces:
+    config: "{{ switch_trunks_l2_config }}"
+    state: "{{ switch_trunks_state }}"
+  check_mode: true
+  register: switch_trunks_recheck
+  failed_when: switch_trunks_recheck is changed
+  when: not ansible_check_mode
+
+- name: Read the trunk state
+  cisco.ios.ios_command:
+    commands:
+      - show interfaces trunk
+  register: switch_trunks_show
+  check_mode: false
+
+- name: Show the trunk state
+  ansible.builtin.debug:
+    var: switch_trunks_show.stdout_lines[0]

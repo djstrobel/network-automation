@@ -1,0 +1,27 @@
+---
+# Narrow switch trunks to exactly the VLANs in use and keep EEE off on WAN-path ports.
+#
+#   ansible-playbook playbooks/switch_trunks.yml --check --diff     # dry run
+#   ansible-playbook playbooks/switch_trunks.yml
+#   ansible-playbook playbooks/cisco_backup.yml --limit sw-access-01  # refresh the backup
+#
+# Play 1 is a safety check on the hypervisors behind the trunks: anything still riding the
+# bridge untagged would lose its network once the trunk stops carrying the native VLAN.
+# Skip it with --skip-tags proxmox_preflight when the trunks don't face Proxmox.
+- name: Pre-flight on the hypervisors behind the trunks
+  hosts: "{{ proxmox_group | default('proxmox') }}"
+  gather_facts: false
+  become: true
+  tags: [proxmox_preflight]
+  tasks:
+    - name: Nothing on the bridge may rely on untagged traffic
+      ansible.builtin.include_role:
+        name: switch_trunks
+        tasks_from: preflight_proxmox.yml
+
+- name: Configure switch trunks
+  hosts: "{{ target | default('ios_switches') }}"
+  gather_facts: false
+  serial: 1            # one switch at a time; a failure stops the run before the next
+  roles:
+    - role: switch_trunks

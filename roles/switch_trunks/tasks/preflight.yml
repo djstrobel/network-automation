@@ -1,0 +1,47 @@
+---
+- name: Check the input before touching the switch
+  ansible.builtin.assert:
+    that:
+      - switch_trunks_state in ['replaced', 'merged']
+      - item.name is string
+      - item.allowed_vlans is sequence and item.allowed_vlans | length > 0
+      - item.allowed_vlans | map('int') | select('ge', 1) | select('le', 4094) | list | length == item.allowed_vlans | length
+    fail_msg: "Bad trunk definition: {{ item }}"
+    quiet: true
+  loop: "{{ switch_trunks_interfaces }}"
+  loop_control:
+    label: "{{ item.name | default('?') }}"
+
+- name: Read the interfaces the switch has
+  cisco.ios.ios_interfaces:
+    state: gathered
+  register: switch_trunks_interfaces_now
+
+- name: Stop if a configured port does not exist on this switch
+  ansible.builtin.assert:
+    that: missing | length == 0
+    fail_msg: "Not on {{ inventory_hostname }}: {{ missing }}. Check the names against 'show interfaces status'."
+    quiet: true
+  vars:
+    known: "{{ switch_trunks_interfaces_now.gathered | map(attribute='name') | list }}"
+    missing: >-
+      {{ (switch_trunks_interfaces | map(attribute='name') | list + switch_trunks_eee_disabled_interfaces)
+         | reject('in', known) | list }}
+
+- name: Read the VLANs the switch has
+  cisco.ios.ios_vlans:
+    state: gathered
+  register: switch_trunks_vlans_now
+  when: switch_trunks_require_vlans_exist | bool
+
+- name: Stop if a trunk would allow a VLAN the switch does not have
+  ansible.builtin.assert:
+    that: missing | length == 0
+    fail_msg: "VLANs not defined on {{ inventory_hostname }}: {{ missing }}. Create them first."
+    quiet: true
+  vars:
+    known: "{{ switch_trunks_vlans_now.gathered | default([]) | map(attribute='vlan_id') | map('int') | list }}"
+    missing: >-
+      {{ switch_trunks_interfaces | map(attribute='allowed_vlans') | flatten | map('int') | unique
+         | reject('in', known) | list }}
+  when: switch_trunks_require_vlans_exist | bool

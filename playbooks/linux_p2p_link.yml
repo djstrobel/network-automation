@@ -1,0 +1,15 @@
+---
+# Build a direct point-to-point link (see roles/linux_p2p_link/defaults/main.yml).
+#
+# Change-window order (each step is a tag):
+#   1. ansible-playbook playbooks/linux_p2p_link.yml --tags configure --check --diff
+#   2. Plug in the cable.
+#   3. ansible-playbook playbooks/linux_p2p_link.yml --tags configure     # one host at a time
+#   4. ansible-playbook playbooks/linux_p2p_link.yml --tags verify
+- name: Configure the point-to-point link
+  hosts: "{{ target | default('proxmox') }}"
+  gather_facts: false
+  become: true
+  serial: 1            # a failure stops the run before the next host is touched
+  roles:
+    - role: linux_p2p_link

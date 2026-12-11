@@ -1,0 +1,25 @@
+---
+- name: Check the link definition
+  ansible.builtin.assert:
+    that:
+      - linux_p2p_link_pair | length == 2
+      - linux_p2p_link_pair | difference(linux_p2p_link_addresses.keys() | list) | length == 0
+      - inventory_hostname in linux_p2p_link_addresses
+      - linux_p2p_link_addresses.values() | map('ansible.utils.ipv4') | select | list | length == linux_p2p_link_addresses | length
+    fail_msg: >-
+      linux_p2p_link_pair must name two hosts, every host in the play needs an entry in
+      linux_p2p_link_addresses, and every address must be a plain IPv4 address.
+    quiet: true
+
+- name: Check the cabled NIC exists
+  ansible.builtin.stat:
+    path: "/sys/class/net/{{ linux_p2p_link_interface }}"
+  register: linux_p2p_link_nic
+  when: inventory_hostname in linux_p2p_link_pair
+
+- name: Stop if the NIC name is wrong
+  ansible.builtin.assert:
+    that: linux_p2p_link_nic.stat.exists
+    fail_msg: "{{ linux_p2p_link_interface }} not found on {{ inventory_hostname }}; check 'ip -br link'"
+    quiet: true
+  when: inventory_hostname in linux_p2p_link_pair

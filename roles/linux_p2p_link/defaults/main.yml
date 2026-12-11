@@ -1,0 +1,29 @@
+---
+# A point-to-point link between two cabled hosts (e.g. a direct 10G replication link),
+# plus optional "routed members": hosts with no cable that still get an address in the
+# same network on a dummy interface, reached through static /32 routes over the
+# management network.
+#
+#   linux_p2p_link_pair:      the two cabled hosts (inventory names)
+#   linux_p2p_link_addresses: inventory name -> address (no prefix length)
+#   routed members are every host in linux_p2p_link_addresses that is not in the pair
+
+linux_p2p_link_interface: enp1s0f1        # NIC used for the cable on both pair members
+linux_p2p_link_prefix: 30
+linux_p2p_link_mtu: 9000
+linux_p2p_link_pair: []
+linux_p2p_link_addresses: {}
+linux_p2p_link_dummy_interface: p2pdummy0
+linux_p2p_link_description: "Direct link (replication and migration)"
+
+# ifupdown2 stanza file; blockinfile keeps our block between markers
+linux_p2p_link_interfaces_file: /etc/network/interfaces
+
+# Proxmox's installer writes "iface <nic> inet manual" for every NIC. Two stanzas for one
+# interface conflict, so the bare manual stanza for linux_p2p_link_interface is removed.
+linux_p2p_link_remove_manual_stanza: true
+
+# "ifreload -a --syntax-check" exits 1 on any warning, including ones that are harmless
+# on a given platform. stderr lines matching these are ignored; anything else fails.
+linux_p2p_link_benign_ifreload_warnings:
+  - "bridge-fd: value of out range"   # Proxmox default bridge-fd 0 with STP off

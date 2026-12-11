@@ -1,0 +1,15 @@
+---
+# Two stages, selected by tag so a change window can run them separately:
+#   --tags configure   write and apply the interface stanza (run with serial: 1)
+#   --tags verify      carrier, addressing, reachability, jumbo frames
+- name: Validate input
+  ansible.builtin.import_tasks: validate_input.yml
+  tags: [configure, verify]
+
+- name: Configure the link
+  ansible.builtin.import_tasks: configure.yml
+  tags: [configure]
+
+- name: Verify the link
+  ansible.builtin.import_tasks: verify.yml
+  tags: [verify]

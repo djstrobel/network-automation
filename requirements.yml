@@ -1,0 +1,12 @@
+---
+collections:
+  - name: ansible.netcommon
+    version: ">=8.0.0,<9.0.0"
+  - name: ansible.utils
+    version: ">=6.0.0,<7.0.0"
+  - name: cisco.ios
+    version: ">=11.0.0,<12.0.0"
+  - name: netbox.netbox
+    version: ">=3.21.0,<4.0.0"
+  - name: community.general        # dict_kv filter in netbox/seed.yml
+    version: ">=10.0.0,<15.0.0"

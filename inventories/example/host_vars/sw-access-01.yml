@@ -1,0 +1,18 @@
+---
+# Uplinks to the two hypervisors: carry exactly the VLANs in use, nothing else.
+switch_trunks_interfaces:
+  - name: TenGigabitEthernet1/0/1
+    description: "pve-01 trunk"
+    allowed_vlans: [10, 20, 30, 40, 99, 901, 902]
+  - name: TenGigabitEthernet1/0/2
+    description: "pve-02 trunk"
+    allowed_vlans: [10, 20, 30, 40, 99, 901, 902]
+
+# Ports in the internet path where Energy Efficient Ethernet caused link flaps.
+switch_trunks_eee_disabled_interfaces:
+  - GigabitEthernet1/0/47
+  - GigabitEthernet1/0/48
+
+# The pre-flight on the hypervisors: guests on this bridge must carry a VLAN tag,
+# because the trunk above has no native VLAN in its allowed list.
+switch_trunks_proxmox_bridge: vmbr0

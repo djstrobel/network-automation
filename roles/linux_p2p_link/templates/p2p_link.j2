@@ -1,0 +1,23 @@
+{% set me = inventory_hostname %}
+{% if me in linux_p2p_link_pair %}
+{% set peer = linux_p2p_link_pair | reject('equalto', me) | first %}
+auto {{ linux_p2p_link_interface }}
+iface {{ linux_p2p_link_interface }} inet static
+	address {{ linux_p2p_link_addresses[me] }}/{{ linux_p2p_link_prefix }}
+	mtu {{ linux_p2p_link_mtu }}
+{% for other in linux_p2p_link_addresses if other not in linux_p2p_link_pair %}
+	up ip route replace {{ linux_p2p_link_addresses[other] }}/32 via {{ hostvars[other].ansible_host }}
+	down ip route del {{ linux_p2p_link_addresses[other] }}/32 via {{ hostvars[other].ansible_host }} || true
+{% endfor %}
+# {{ linux_p2p_link_description }} to {{ peer }}
+{% else %}
+auto {{ linux_p2p_link_dummy_interface }}
+iface {{ linux_p2p_link_dummy_interface }} inet static
+	link-type dummy
+	address {{ linux_p2p_link_addresses[me] }}/32
+{% for other in linux_p2p_link_pair %}
+	up ip route replace {{ linux_p2p_link_addresses[other] }}/32 via {{ hostvars[other].ansible_host }}
+	down ip route del {{ linux_p2p_link_addresses[other] }}/32 via {{ hostvars[other].ansible_host }} || true
+{% endfor %}
+# Routed member of {{ linux_p2p_link_description | lower }} (no cable)
+{% endif %}

@@ -1,0 +1,109 @@
+---
+# Change-window playbook: move a Proxmox VM's NICs between bridges / VLAN tags, live,
+# one NIC at a time, with pre-checks, post-checks and a rollback mode.
+# Example: move a firewall VM's WAN NICs from dedicated bridges onto tagged VLANs of a
+# trunk bridge, backup link first.
+#
+#   ansible-playbook playbooks/proxmox_vm_nic_move.yml -e @examples/vm_nic_move.yml --check --diff
+#   ansible-playbook playbooks/proxmox_vm_nic_move.yml -e @examples/vm_nic_move.yml
+#   ansible-playbook playbooks/proxmox_vm_nic_move.yml -e @examples/vm_nic_move.yml -e vm_nic_move_mode=rollback
+#
+# Each NIC change is hot-applied by Proxmox (about a one-second blip on that NIC). The play
+# pauses between NICs so you can watch the service; Ctrl-C then A aborts before the next one.
+# Only the node that holds the VM's config does anything.
+- name: Move VM NICs between bridges / VLANs
+  hosts: "{{ target | default('proxmox') }}"
+  gather_facts: false
+  become: true
+  vars:
+    vm_nic_move_mode: target            # or: rollback
+    vm_nic_move_pause: 60               # seconds between NICs (skipped in check mode)
+    vm_nic_move_check_vlan_traffic: true
+    vm_nic_move_trunk_nic: ""           # NIC to sniff for the target VLAN before moving
+  tasks:
+    - name: Check the input
+      ansible.builtin.assert:
+        that:
+          - vm_nic_move_vmid is defined
+          - vm_nic_move_mode in ['target', 'rollback']
+          - vm_nic_move_nics | default([]) | length > 0
+          - vm_nic_move_nics | selectattr('name', 'match', '^net[0-9]+$') | list | length == vm_nic_move_nics | length
+          - vm_nic_move_nics | selectattr(vm_nic_move_mode, 'defined') | list | length == vm_nic_move_nics | length
+        fail_msg: >-
+          Need vm_nic_move_vmid and vm_nic_move_nics (each with name netN and a
+          '{{ vm_nic_move_mode }}' bridge). See examples/vm_nic_move.yml.
+        quiet: true
+
+    - name: Check whether this node holds the VM
+      ansible.builtin.stat:
+        path: "/etc/pve/qemu-server/{{ vm_nic_move_vmid }}.conf"
+      register: vm_nic_move_conf
+
+    - name: Skip nodes that don't run it
+      ansible.builtin.meta: end_host
+      when: not vm_nic_move_conf.stat.exists
+
+    # ---- pre-checks ----
+    - name: Confirm each target VLAN arrives tagged on the trunk NIC
+      ansible.builtin.command: >-
+        timeout 45 tcpdump -ni {{ vm_nic_move_trunk_nic }} -c 1 'vlan {{ item.target.tag }}'
+      loop: "{{ vm_nic_move_nics | selectattr('target.tag', 'defined') | list }}"
+      loop_control:
+        label: "VLAN {{ item.target.tag }}"
+      changed_when: false
+      check_mode: false
+      when:
+        - vm_nic_move_mode == 'target'
+        - vm_nic_move_check_vlan_traffic | bool
+        - vm_nic_move_trunk_nic | length > 0
+
+    - name: Read the VM's current config
+      ansible.builtin.command: "qm config {{ vm_nic_move_vmid }}"
+      register: vm_nic_move_config
+      changed_when: false
+      check_mode: false
+
+    # ---- change ----
+    - name: Move each NIC, pausing between them
+      ansible.builtin.include_tasks: tasks/vm_nic_move_one.yml
+      loop: "{{ vm_nic_move_nics }}"
+      loop_control:
+        loop_var: vm_nic_move_nic
+        label: "{{ vm_nic_move_nic.name }}"
+        pause: "{{ 0 if ansible_check_mode else vm_nic_move_pause }}"
+
+    # ---- post-checks ----
+    - name: Read pending (not yet live) changes
+      ansible.builtin.command: "qm pending {{ vm_nic_move_vmid }}"
+      register: vm_nic_move_pending
+      changed_when: false
+      check_mode: false
+
+    - name: Fail if a NIC change didn't apply live
+      ansible.builtin.assert:
+        that: >-
+          vm_nic_move_pending.stdout_lines
+          | select('match', '^(new|del) (' ~ (vm_nic_move_nics | map(attribute='name') | join('|')) ~ '):')
+          | list | length == 0
+        fail_msg: "A NIC change is pending, not live. Run 'qm pending {{ vm_nic_move_vmid }}' and check."
+        success_msg: All NIC changes are live.
+      when: not ansible_check_mode
+
+    - name: Read each tap's VLAN membership
+      ansible.builtin.command: "bridge vlan show dev tap{{ vm_nic_move_vmid }}i{{ item.name | regex_replace('^net', '') }}"
+      loop: "{{ vm_nic_move_nics | selectattr(vm_nic_move_mode ~ '.tag', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: vm_nic_move_taps
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: Confirm each tap carries its VLAN
+      ansible.builtin.assert:
+        that: (item.item[vm_nic_move_mode].tag | string) in item.stdout
+        fail_msg: "{{ item.item.name }} is not in VLAN {{ item.item[vm_nic_move_mode].tag }}"
+        quiet: true
+      loop: "{{ vm_nic_move_taps.results | default([]) | selectattr('stdout', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"

@@ -1,0 +1,17 @@
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
+ignore = [
+  "S310",  # urllib with a user-supplied URL is the point of these API clients
+  "S323",  # unverified TLS context is opt-in via --insecure / *_INSECURE=1
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]  # asserts and fake test credentials
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

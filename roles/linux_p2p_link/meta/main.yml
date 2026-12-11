@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  role_name: linux_p2p_link
+  namespace: djstrobel
+  author: Dan Strobel
+  description: Staged point-to-point link (ifupdown2) with routed members, syntax-checked apply and jumbo-frame verification
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions: [bookworm, trixie]
+  galaxy_tags: [networking, linux, proxmox, mtu]
+dependencies: []

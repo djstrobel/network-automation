@@ -1,0 +1,29 @@
+---
+# Trunk ports to manage. Each item:
+#   name:           interface name as IOS prints it (TenGigabitEthernet1/0/1)
+#   allowed_vlans:  list of VLAN IDs; the port carries exactly these
+#   native_vlan:    optional; omit to leave the IOS default
+#   description:    optional
+#   l2_extra:       optional dict merged into the ios_l2_interfaces item
+#                   (e.g. {nonegotiate: true}); see the state note below
+switch_trunks_interfaces: []
+
+# "replaced": each listed port's L2 config becomes exactly what is declared here; any
+#             other switchport setting on that port is removed (put it in l2_extra).
+# "merged":   only adds; VLANs already allowed but not listed stay allowed.
+switch_trunks_state: replaced
+
+# Ports where Energy Efficient Ethernet must stay off (link flaps on some modems/NICs)
+switch_trunks_eee_disabled_interfaces: []
+
+# Fail before changing anything if an allowed VLAN does not exist on the switch
+# (the trunk would silently carry nothing for it)
+switch_trunks_require_vlans_exist: true
+
+# Write memory only when the running config changed
+switch_trunks_save: true
+
+# Used only by tasks/preflight_proxmox.yml (run on the hypervisors, see playbooks/switch_trunks.yml)
+switch_trunks_proxmox_bridge: vmbr0
+# Guests allowed to stay untagged on that bridge (they lose network once the trunk drops VLAN 1)
+switch_trunks_proxmox_untagged_ok_vmids: []

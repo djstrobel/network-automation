@@ -1,0 +1,39 @@
+---
+# Run on Proxmox nodes before narrowing a trunk: with no native VLAN in the allowed list,
+# anything riding the bridge untagged loses its network.
+#   - ansible.builtin.include_role: {name: switch_trunks, tasks_from: preflight_proxmox}
+- name: Find guest NICs on the bridge without a VLAN tag (cluster-wide config)
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      grep -H 'bridge={{ switch_trunks_proxmox_bridge }}\b' /etc/pve/nodes/*/qemu-server/*.conf /etc/pve/nodes/*/lxc/*.conf 2>/dev/null
+      | grep -v 'tag=' || true
+    executable: /bin/bash
+  register: switch_trunks_pve_untagged
+  changed_when: false
+  check_mode: false
+  run_once: true
+
+- name: Read the bridge's own IPv4 addresses
+  ansible.builtin.command: "ip -o -4 addr show dev {{ switch_trunks_proxmox_bridge }}"
+  register: switch_trunks_pve_bridge_addr
+  changed_when: false
+  check_mode: false
+
+- name: Stop if anything would be left on the untagged VLAN
+  ansible.builtin.assert:
+    that:
+      - problems | length == 0
+      - switch_trunks_pve_bridge_addr.stdout | length == 0
+    fail_msg: >-
+      Untagged traffic on {{ switch_trunks_proxmox_bridge }} would be cut off.
+      Guests without a tag: {{ problems }}.
+      Address on the bridge itself ({{ inventory_hostname }}): {{ switch_trunks_pve_bridge_addr.stdout }}.
+      Tag them, list their VMIDs in switch_trunks_proxmox_untagged_ok_vmids, or add a native VLAN.
+    success_msg: Nothing untagged on {{ switch_trunks_proxmox_bridge }}.
+  vars:
+    ok_ids: "{{ switch_trunks_proxmox_untagged_ok_vmids | map('string') | list }}"
+    problems: >-
+      {{ switch_trunks_pve_untagged.stdout_lines
+         | reject('search', '/(' ~ (ok_ids | join('|') if ok_ids else 'NONE') ~ ')\.conf:')
+         | list }}

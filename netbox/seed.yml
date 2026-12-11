@@ -1,0 +1,263 @@
+---
+# Seed NetBox (source of truth) from version-controlled data: VLANs, prefixes, device
+# catalog, devices, interfaces, cables, the virtualization cluster, VMs and IPs.
+# API only; nothing is done on network devices. Idempotent: it creates or updates and
+# never deletes, so fields you edit in NetBox that the seed does not set are kept.
+#
+#   pip install pynetbox
+#   ansible-playbook netbox/seed.yml -e netbox_url=https://netbox.example.com
+#   ansible-playbook netbox/seed.yml -e @my_site.yml       # your own data file
+#
+# Needs vault_netbox_token: a NetBox API token with write access.
+- name: Seed NetBox
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - vars/sample_seed.yml
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    netbox_url: https://netbox.example.com
+    nb_token: "{{ vault_netbox_token | default('') }}"
+    nb_site: "{{ netbox_seed_site.name }}"
+    nb_tags: ["{{ netbox_seed_tag.slug }}"]
+    # VLAN id -> name, for interface VLAN lookups
+    nb_vlan_names: "{{ dict(netbox_seed_vlans | map(attribute='vid') | zip(netbox_seed_vlans | map(attribute='name'))) }}"
+  module_defaults:
+    group/netbox.netbox.netbox:
+      netbox_url: "{{ netbox_url }}"
+      netbox_token: "{{ nb_token }}"
+
+  tasks:
+    - name: Check a token is set
+      ansible.builtin.assert:
+        that: nb_token | length > 0
+        fail_msg: Set vault_netbox_token (NetBox API token with write access) in your vault.
+        quiet: true
+
+    - name: Check NetBox answers with that token
+      ansible.builtin.uri:
+        url: "{{ netbox_url }}/api/status/"
+        headers:
+          Authorization: "{{ ('Bearer ' if nb_token.startswith('nbt_') else 'Token ') ~ nb_token }}"
+          Accept: application/json
+      no_log: true
+
+    # ---------- basics ----------
+    - name: Tag for everything the seed creates
+      netbox.netbox.netbox_tag:
+        data: "{{ netbox_seed_tag }}"
+
+    - name: Site
+      netbox.netbox.netbox_site:
+        data:
+          name: "{{ netbox_seed_site.name }}"
+          slug: "{{ netbox_seed_site.slug }}"
+          status: active
+          tags: "{{ nb_tags }}"
+
+    - name: Proxmox VMID custom field on VMs
+      netbox.netbox.netbox_custom_field:
+        data:
+          name: proxmox_vmid
+          label: Proxmox VMID
+          type: integer
+          object_types: [virtualization.virtualmachine]
+          description: Proxmox VM/CT ID (kept current by netbox_sync.py)
+
+    # ---------- IPAM ----------
+    - name: VLANs
+      netbox.netbox.netbox_vlan:
+        data:
+          site: "{{ nb_site }}"
+          vid: "{{ item.vid }}"
+          name: "{{ item.name }}"
+          description: "{{ item.description | default(omit) }}"
+          status: "{{ item.status | default('active') }}"
+          tags: "{{ nb_tags }}"
+      loop: "{{ netbox_seed_vlans }}"
+      loop_control:
+        label: "{{ item.vid }} {{ item.name }}"
+
+    - name: Prefixes
+      netbox.netbox.netbox_prefix:
+        data:
+          prefix: "{{ item.prefix }}"
+          vlan: "{{ {'name': nb_vlan_names[item.vlan], 'site': nb_site} if item.vlan is defined else omit }}"
+          description: "{{ item.description | default(omit) }}"
+          status: "{{ item.status | default('active') }}"
+          tags: "{{ nb_tags }}"
+      loop: "{{ netbox_seed_prefixes }}"
+      loop_control:
+        label: "{{ item.prefix }}"
+
+    # ---------- device catalog ----------
+    - name: Manufacturers
+      netbox.netbox.netbox_manufacturer:
+        data:
+          name: "{{ item }}"
+      loop: "{{ netbox_seed_device_types | map(attribute='manufacturer') | unique }}"
+
+    - name: Device and VM roles
+      netbox.netbox.netbox_device_role:
+        data:
+          name: "{{ item.name }}"
+          slug: "{{ item.slug }}"
+          color: "{{ item.color }}"
+          vm_role: "{{ item.vm_role | default(false) }}"
+      loop: "{{ netbox_seed_roles }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Device types
+      netbox.netbox.netbox_device_type:
+        data:
+          manufacturer: "{{ item.manufacturer }}"
+          model: "{{ item.model }}"
+          slug: "{{ item.slug }}"
+          u_height: "{{ item.u_height | default(1) }}"
+      loop: "{{ netbox_seed_device_types }}"
+      loop_control:
+        label: "{{ item.model }}"
+
+    # ---------- virtualization ----------
+    - name: Cluster type
+      netbox.netbox.netbox_cluster_type:
+        data:
+          name: "{{ netbox_seed_cluster.type }}"
+
+    - name: Cluster
+      netbox.netbox.netbox_cluster:
+        data:
+          name: "{{ netbox_seed_cluster.name }}"
+          cluster_type: "{{ netbox_seed_cluster.type }}"
+          site: "{{ nb_site }}"
+          status: active
+          tags: "{{ nb_tags }}"
+
+    # ---------- devices ----------
+    - name: Devices
+      netbox.netbox.netbox_device:
+        data:
+          name: "{{ item.name }}"
+          device_type: "{{ item.device_type }}"
+          device_role: "{{ item.role }}"
+          site: "{{ nb_site }}"
+          cluster: "{{ netbox_seed_cluster.name if item.name in netbox_seed_cluster.devices else omit }}"
+          status: active
+          tags: "{{ nb_tags }}"
+      loop: "{{ netbox_seed_devices }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Interfaces
+      netbox.netbox.netbox_device_interface:
+        data:
+          device: "{{ item.device }}"
+          name: "{{ item.name }}"
+          type: "{{ item.type }}"
+          enabled: "{{ item.enabled | default(true) }}"
+          mgmt_only: "{{ item.mgmt_only | default(false) }}"
+          description: "{{ item.description | default(omit) }}"
+          mode: "{{ item.mode | default(omit) }}"
+          untagged_vlan: >-
+            {{ {'name': nb_vlan_names[item.untagged_vlan], 'site': nb_site}
+               if item.untagged_vlan is defined else omit }}
+          tagged_vlans: >-
+            {{ item.vlans | map('extract', nb_vlan_names)
+               | map('community.general.dict_kv', 'name') | map('combine', {'site': nb_site}) | list
+               if item.vlans is defined else omit }}
+      loop: "{{ netbox_seed_interfaces }}"
+      loop_control:
+        label: "{{ item.device }} {{ item.name }}"
+
+    - name: Interface IP addresses
+      netbox.netbox.netbox_ip_address:
+        data:
+          address: "{{ item.ip }}"
+          status: active
+          dns_name: "{{ item.dns_name | default(omit) }}"
+          assigned_object:
+            device: "{{ item.device }}"
+            name: "{{ item.name }}"
+          tags: "{{ nb_tags }}"
+      loop: "{{ netbox_seed_interfaces | selectattr('ip', 'defined') }}"
+      loop_control:
+        label: "{{ item.device }} {{ item.ip }}"
+
+    - name: Primary IPs of devices
+      netbox.netbox.netbox_device:
+        data:
+          name: "{{ item.device }}"
+          site: "{{ nb_site }}"
+          primary_ip4: "{{ item.ip }}"
+      loop: "{{ netbox_seed_interfaces | selectattr('primary', 'defined') | selectattr('primary') }}"
+      loop_control:
+        label: "{{ item.device }} {{ item.ip }}"
+
+    - name: Cables
+      netbox.netbox.netbox_cable:
+        data:
+          termination_a_type: dcim.interface
+          termination_a:
+            device: "{{ item.a_device }}"
+            name: "{{ item.a_if }}"
+          termination_b_type: dcim.interface
+          termination_b:
+            device: "{{ item.b_device }}"
+            name: "{{ item.b_if }}"
+          label: "{{ item.label | default(omit) }}"
+          status: connected
+          tags: "{{ nb_tags }}"
+      loop: "{{ netbox_seed_cables }}"
+      loop_control:
+        label: "{{ item.a_device }} {{ item.a_if }} <-> {{ item.b_device }} {{ item.b_if }}"
+
+    # ---------- VMs ----------
+    - name: Virtual machines
+      netbox.netbox.netbox_virtual_machine:
+        data:
+          name: "{{ item.name }}"
+          cluster: "{{ netbox_seed_cluster.name }}"
+          site: "{{ nb_site }}"
+          virtual_machine_role: "{{ item.role }}"
+          status: active
+          custom_fields: "{{ {'proxmox_vmid': item.vmid} if item.vmid is defined else omit }}"
+          tags: "{{ nb_tags }}"
+      loop: "{{ netbox_seed_vms }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: VM interfaces
+      netbox.netbox.netbox_vm_interface:
+        data:
+          virtual_machine: "{{ item.0.name }}"
+          name: "{{ item.1.name }}"
+          description: "{{ item.1.description | default(omit) }}"
+      loop: "{{ netbox_seed_vms | subelements('interfaces', skip_missing=true) }}"
+      loop_control:
+        label: "{{ item.0.name }} {{ item.1.name }}"
+
+    - name: VM IP addresses
+      netbox.netbox.netbox_ip_address:
+        data:
+          address: "{{ item.1.ip }}"
+          status: active
+          dns_name: "{{ item.1.dns_name | default(omit) }}"
+          assigned_object:
+            virtual_machine: "{{ item.0.name }}"
+            name: "{{ item.1.name }}"
+          tags: "{{ nb_tags }}"
+      loop: "{{ netbox_seed_vms | subelements('interfaces', skip_missing=true) }}"
+      loop_control:
+        label: "{{ item.0.name }} {{ item.1.ip }}"
+
+    - name: Primary IPs of VMs (first interface)
+      netbox.netbox.netbox_virtual_machine:
+        data:
+          name: "{{ item.name }}"
+          cluster: "{{ netbox_seed_cluster.name }}"
+          primary_ip4: "{{ item.interfaces[0].ip }}"
+      loop: "{{ netbox_seed_vms | selectattr('interfaces', 'defined') }}"
+      loop_control:
+        label: "{{ item.name }}"

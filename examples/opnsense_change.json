@@ -1,0 +1,29 @@
+{
+  "description": "Example: retire the legacy site-to-site VPN rules and allow DNS to the resolver",
+  "changes": [
+    {
+      "action": "disable",
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "expect": {"description": "Legacy VPN IKE 500"}
+    },
+    {
+      "action": "delete",
+      "uuid": "00000000-0000-4000-8000-000000000002",
+      "expect": {"description": "Legacy VPN ESP", "sequence": "151"}
+    },
+    {
+      "action": "add",
+      "rule": {
+        "enabled": "1",
+        "action": "pass",
+        "interface": "lan",
+        "ipprotocol": "inet",
+        "protocol": "TCP/UDP",
+        "source_net": "lan",
+        "destination_net": "192.0.2.53",
+        "destination_port": "53",
+        "description": "Allow DNS to resolver"
+      }
+    }
+  ]
+}

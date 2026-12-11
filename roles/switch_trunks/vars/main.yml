@@ -1,0 +1,12 @@
+---
+# switch_trunks_interfaces rendered into ios_l2_interfaces' config format
+switch_trunks_l2_config: >-
+  {%- set ns = namespace(items=[]) -%}
+  {%- for port in switch_trunks_interfaces -%}
+  {%-   set trunk = {'allowed_vlans': port.allowed_vlans | map('string') | list} -%}
+  {%-   if port.native_vlan is defined -%}
+  {%-     set trunk = trunk | combine({'native_vlan': port.native_vlan | int}) -%}
+  {%-   endif -%}
+  {%-   set ns.items = ns.items + [{'name': port.name, 'mode': 'trunk', 'trunk': trunk} | combine(port.l2_extra | default({}))] -%}
+  {%- endfor -%}
+  {{ ns.items }}

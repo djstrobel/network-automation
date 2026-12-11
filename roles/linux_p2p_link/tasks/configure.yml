@@ -1,0 +1,34 @@
+---
+- name: Remove the installer's bare "inet manual" stanza for the link NIC
+  # Matches only the manual stanza, never the managed "inet static" block, so re-runs are no-ops.
+  ansible.builtin.replace:
+    path: "{{ linux_p2p_link_interfaces_file }}"
+    regexp: '^auto {{ linux_p2p_link_interface }}\n^iface {{ linux_p2p_link_interface }} inet manual\n\n?'
+    replace: ""
+    backup: true
+  when:
+    - linux_p2p_link_remove_manual_stanza | bool
+    - inventory_hostname in linux_p2p_link_pair
+  notify: Reload networking
+
+- name: Write the link stanza
+  ansible.builtin.blockinfile:
+    path: "{{ linux_p2p_link_interfaces_file }}"
+    marker: "# {mark} ANSIBLE MANAGED - linux_p2p_link"
+    block: "{{ lookup('ansible.builtin.template', 'p2p_link.j2') }}"
+    backup: true
+  notify: Reload networking
+
+- name: Syntax-check the interfaces file before applying it
+  ansible.builtin.command: ifreload -a --syntax-check
+  register: linux_p2p_link_syntax
+  changed_when: false
+  failed_when: >-
+    linux_p2p_link_syntax.rc not in [0, 1] or
+    (linux_p2p_link_syntax.stderr_lines
+     | reject('search', linux_p2p_link_benign_ifreload_warnings | map('regex_escape') | join('|'))
+     | list | length > 0)
+  when: not ansible_check_mode
+
+- name: Apply now
+  ansible.builtin.meta: flush_handlers

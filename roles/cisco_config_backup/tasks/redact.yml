@@ -1,0 +1,35 @@
+---
+# Input: cisco_config_backup_raw (registered ios_command output)
+# Output: cisco_config_backup_clean (text to save); fails if anything still looks secret.
+# ansible-lint cannot render namespace() assignments with its mock values; the real
+# rendering is exercised by tests/redaction_playbook.yml in CI.
+- name: Drop volatile lines and redact secrets  # noqa: jinja[invalid]
+  ansible.builtin.set_fact:
+    cisco_config_backup_clean: >-
+      {%- set ns = namespace(text=cisco_config_backup_raw.stdout[0]) -%}
+      {%- set ns.text = ns.text.splitlines()
+            | reject('regex', cisco_config_backup_volatile_lines | join('|'))
+            | join('\n') -%}
+      {%- for pattern in cisco_config_backup_redact_patterns -%}
+      {%-   set ns.text = ns.text | regex_replace(pattern, '\\1 <REDACTED>', multiline=true) -%}
+      {%- endfor -%}
+      {{ ns.text }}
+  no_log: "{{ cisco_config_backup_no_log }}"
+
+- name: Find lines that still look like secrets
+  ansible.builtin.set_fact:
+    cisco_config_backup_leaks: >-
+      {{ cisco_config_backup_clean.splitlines()
+         | select('regex', cisco_config_backup_leak_pattern) | list }}
+  no_log: "{{ cisco_config_backup_no_log }}"
+
+- name: Refuse to write a backup that may contain a secret
+  ansible.builtin.assert:
+    that: cisco_config_backup_leaks | length == 0
+    fail_msg: >-
+      {{ cisco_config_backup_leaks | length }} line(s) still look like secrets after redaction.
+      Nothing was written. Add a pattern to cisco_config_backup_redact_patterns, or, if a line is
+      not a secret, exclude its keyword in cisco_config_backup_leak_pattern.
+      Run with -e cisco_config_backup_no_log=false on a trusted terminal to see them.
+    quiet: true
+  when: cisco_config_backup_fail_on_leak | bool

@@ -1,0 +1,9 @@
+title = "network-automation gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Obviously fake values used by the redaction tests"
+paths = ['''tests/fixtures/.*''']
+regexes = ['''<REDACTED>''', '''FAKE-[A-Za-z0-9-]+''']

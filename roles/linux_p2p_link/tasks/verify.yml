@@ -1,0 +1,29 @@
+---
+- name: Check the cabled NIC has carrier
+  ansible.builtin.command: "cat /sys/class/net/{{ linux_p2p_link_interface }}/carrier"
+  register: linux_p2p_link_carrier
+  changed_when: false
+  check_mode: false
+  failed_when: linux_p2p_link_carrier.stdout | trim != '1'
+  when: inventory_hostname in linux_p2p_link_pair
+
+- name: Check the host owns its link address
+  ansible.builtin.command: "ip -o -4 address show to {{ linux_p2p_link_addresses[inventory_hostname] }}"
+  register: linux_p2p_link_addr
+  changed_when: false
+  check_mode: false
+  failed_when: linux_p2p_link_addresses[inventory_hostname] not in linux_p2p_link_addr.stdout
+
+- name: Ping every other member's link address
+  ansible.builtin.command: "ping -c 3 -W 2 {{ linux_p2p_link_addresses[item] }}"
+  loop: "{{ linux_p2p_link_addresses.keys() | reject('equalto', inventory_hostname) | list }}"
+  changed_when: false
+  check_mode: false
+
+- name: Jumbo-frame ping to the peer with DF set (fails if the MTU differs anywhere on the path)
+  ansible.builtin.command: >-
+    ping -c 3 -W 2 -M do -s {{ linux_p2p_link_mtu - 28 }}
+    {{ linux_p2p_link_addresses[linux_p2p_link_pair | reject('equalto', inventory_hostname) | first] }}
+  changed_when: false
+  check_mode: false
+  when: inventory_hostname in linux_p2p_link_pair

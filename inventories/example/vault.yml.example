@@ -1,0 +1,8 @@
+---
+# Copy to group_vars/all/vault.yml, fill in, then: ansible-vault encrypt group_vars/all/vault.yml
+# vault.yml is in .gitignore; never commit it unencrypted.
+vault_ios_username: CHANGE_ME
+vault_ios_password: CHANGE_ME
+vault_ios_enable_secret: CHANGE_ME
+vault_proxmox_ssh_user: CHANGE_ME
+vault_netbox_token: CHANGE_ME

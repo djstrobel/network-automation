@@ -1,0 +1,11 @@
+---
+# Back up every Cisco IOS / IOS-XE device: running config (secrets redacted) and, for
+# switches, VLAN and port state. Safe to schedule; files only change when the config does.
+#
+#   ansible-playbook playbooks/cisco_backup.yml
+#   ansible-playbook playbooks/cisco_backup.yml --limit sw-core-01
+- name: Back up Cisco configuration
+  hosts: "{{ target | default('cisco_ios') }}"
+  gather_facts: false
+  roles:
+    - role: cisco_config_backup

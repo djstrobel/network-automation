@@ -1,0 +1,32 @@
+---
+- name: Pre-flight checks
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Set trunk mode and the allowed VLAN list
+  cisco.ios.ios_l2_interfaces:
+    config: "{{ switch_trunks_l2_config }}"
+    state: "{{ switch_trunks_state }}"
+  notify: Save the configuration
+
+- name: Set port descriptions
+  cisco.ios.ios_interfaces:
+    config: >-
+      {{ switch_trunks_interfaces | selectattr('description', 'defined')
+         | ansible.utils.keep_keys(target=['name', 'description']) }}
+    state: merged
+  when: switch_trunks_interfaces | selectattr('description', 'defined') | list | length > 0
+  notify: Save the configuration
+
+- name: Keep Energy Efficient Ethernet off
+  cisco.ios.ios_config:
+    parents: "interface {{ item }}"
+    lines:
+      - no power efficient-ethernet
+  loop: "{{ switch_trunks_eee_disabled_interfaces }}"
+  notify: Save the configuration
+
+- name: Save now if anything changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Post-change validation
+  ansible.builtin.import_tasks: validate.yml

@@ -1,0 +1,12 @@
+---
+# A non-root automation user with sudo is assumed; qm/ifreload need root, so plays use become.
+ansible_user: "{{ vault_proxmox_ssh_user }}"
+
+# linux_p2p_link: pve-01 and pve-02 are cabled back to back; pve-03 joins the same
+# network through a routed /32 on a dummy interface.
+linux_p2p_link_interface: enp1s0f1
+linux_p2p_link_pair: [pve-01, pve-02]
+linux_p2p_link_addresses:
+  pve-01: 10.99.0.1
+  pve-02: 10.99.0.2
+  pve-03: 10.99.0.5

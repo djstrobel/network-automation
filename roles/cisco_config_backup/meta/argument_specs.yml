@@ -1,0 +1,32 @@
+---
+argument_specs:
+  main:
+    short_description: Back up Cisco IOS / IOS-XE configuration with secrets redacted
+    options:
+      cisco_config_backup_dir:
+        type: str
+        description: Control-node directory; files go to <dir>/<inventory_hostname>/.
+      cisco_config_backup_config_command:
+        type: str
+        description: Command whose output is saved as running_config.txt.
+      cisco_config_backup_state_commands:
+        type: list
+        elements: str
+        description: Extra show commands saved to state.txt.
+      cisco_config_backup_volatile_lines:
+        type: list
+        elements: str
+        description: Regexes for lines to drop so the backup only changes when the config does.
+      cisco_config_backup_redact_patterns:
+        type: list
+        elements: str
+        description: Regexes; group 1 is kept and the value after it becomes <REDACTED>.
+      cisco_config_backup_leak_pattern:
+        type: str
+        description: A line matching this after redaction fails the run.
+      cisco_config_backup_fail_on_leak:
+        type: bool
+        description: Fail instead of writing a backup that may hold a secret.
+      cisco_config_backup_no_log:
+        type: bool
+        description: Hide raw device output from logs.

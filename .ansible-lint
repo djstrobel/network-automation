@@ -1,0 +1,19 @@
+---
+profile: production
+
+exclude_paths:
+  - .venv/
+  - .ansible/
+  - .github/
+  - .gitlab-ci.yml
+  - .pre-commit-config.yaml
+  - collections/
+  - tests/fixtures/
+
+kinds:
+  - vars: "netbox/vars/*.yml"
+  - vars: "inventories/**/*.yml"
+  - tasks: "playbooks/tasks/*.yml"
+
+# Fail on warnings too, so CI is the gate
+strict: true

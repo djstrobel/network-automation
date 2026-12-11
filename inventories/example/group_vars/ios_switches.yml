@@ -1,0 +1,6 @@
+---
+# Switches also get their VLAN table and port status saved next to the config.
+cisco_config_backup_state_commands:
+  - show vlan brief
+  - show interfaces status
+  - show interfaces trunk

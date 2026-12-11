@@ -1,0 +1,14 @@
+---
+# Example input for playbooks/proxmox_vm_nic_move.yml: a firewall VM whose two WAN NICs
+# move from dedicated bridges onto tagged VLANs of the trunk bridge. The backup WAN
+# (net2) is listed first so the primary moves only after the backup is seen working.
+vm_nic_move_vmid: 100
+vm_nic_move_trunk_nic: enp1s0f0       # sniffed for the target VLANs before anything moves
+vm_nic_move_nics:
+  - name: net2                        # WAN-B (backup)
+    # mac: <MAC>                      # optional safety check: refuse if netN has another MAC
+    target: {bridge: vmbr0, tag: 902}
+    rollback: {bridge: vmbr902}
+  - name: net0                        # WAN-A (primary)
+    target: {bridge: vmbr0, tag: 901}
+    rollback: {bridge: vmbr901}

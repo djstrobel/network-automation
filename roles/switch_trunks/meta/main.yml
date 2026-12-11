@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  role_name: switch_trunks
+  namespace: djstrobel
+  author: Dan Strobel
+  description: Declarative trunk VLAN lists and EEE settings on Cisco IOS / IOS-XE, with pre-flight and post-change validation
+  license: MIT
+  min_ansible_version: "2.18"
+  galaxy_tags: [networking, cisco, ios, vlan]
+dependencies: []
