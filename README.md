@@ -68,6 +68,8 @@ Built with AI pair-programming (Claude); every piece designed and reviewed by me
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
+# Using a pipx-installed Ansible instead? Network devices need an SSH library in its venv:
+#   pipx inject ansible-core ansible-pylibssh
 ansible-galaxy collection install -r requirements.yml
 
 # Credentials

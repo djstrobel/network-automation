@@ -7,5 +7,5 @@ ruff>=0.17,<0.18
 pytest>=9.0,<10
 PyYAML>=6.0,<7
 pynetbox>=7.4,<8      # used by the netbox.netbox modules at run time
-paramiko>=3.4,<5      # fallback SSH transport for network_cli when ansible-pylibssh is absent
+ansible-pylibssh>=1.2,<2  # SSH transport for network_cli (Cisco); without it Ansible needs paramiko
 pre-commit>=4.0,<5
