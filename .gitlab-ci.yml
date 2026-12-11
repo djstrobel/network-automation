@@ -12,10 +12,12 @@ default:
     paths: [.cache/pip, .cache/collections]
   # Network hiccups (PyPI, Galaxy) are retried in place; a job that fails for runner or
   # infrastructure reasons is retried once. A real lint or test failure is never retried.
+  # Collections are installed once, here, without Galaxy's response cache (a corrupt cache
+  # entry once failed a job: "Missing expected 'results' in ansible-galaxy cache").
   before_script:
     - pip install -c ci/constraints.txt -r requirements-dev.txt
     - >-
-      for i in 1 2 3; do ansible-galaxy collection install -r requirements.yml && break;
+      for i in 1 2 3; do ansible-galaxy collection install --no-cache -r requirements.yml && break;
       [ "$i" = 3 ] && exit 1; echo "Galaxy install failed, retrying in $((i * 10)) s"; sleep $((i * 10)); done
   retry:
     max: 1
@@ -46,7 +48,7 @@ ruff:
 ansible-lint:
   stage: lint
   script:
-    - ansible-lint
+    - ansible-lint --offline   # use the collections from before_script, don't install again
 
 syntax-check:
   stage: test
