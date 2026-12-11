@@ -89,20 +89,46 @@
         success_msg: All NIC changes are live.
       when: not ansible_check_mode
 
-    - name: Read each tap's VLAN membership
-      ansible.builtin.command: "bridge vlan show dev tap{{ vm_nic_move_vmid }}i{{ item.name | regex_replace('^net', '') }}"
-      loop: "{{ vm_nic_move_nics | selectattr(vm_nic_move_mode ~ '.tag', 'defined') | list }}"
-      loop_control:
-        label: "{{ item.name }}"
-      register: vm_nic_move_taps
+    - name: Read the VM's state and its config after the change
+      ansible.builtin.command: "qm {{ item }} {{ vm_nic_move_vmid }}"
+      loop: [status, config]
+      register: vm_nic_move_after
       changed_when: false
       check_mode: false
       when: not ansible_check_mode
 
-    - name: Confirm each tap carries its VLAN
+    - name: Note that a stopped VM gets its VLAN at the next start
+      ansible.builtin.debug:
+        msg: >-
+          VM {{ vm_nic_move_vmid }} is not running: the config is changed, and the new VLAN
+          applies when it starts. Nothing live to check.
+      when:
+        - not ansible_check_mode
+        - "'status: running' not in vm_nic_move_after.results[0].stdout"
+
+    # With firewall=1 the tap sits in a per-NIC fwbr bridge and the VLAN is set on the
+    # fwpr port in the main bridge; without it, on the tap itself.
+    - name: Read each NIC's VLAN membership on the bridge
+      ansible.builtin.command: "bridge vlan show dev {{ bridge_port }}"
+      vars:
+        idx: "{{ item.name | regex_replace('^net', '') }}"
+        line: >-
+          {{ vm_nic_move_after.results[1].stdout_lines | select('match', '^' ~ item.name ~ ': ') | first | default('') }}
+        bridge_port: "{{ ('fwpr' ~ vm_nic_move_vmid ~ 'p' ~ idx) if 'firewall=1' in line else ('tap' ~ vm_nic_move_vmid ~ 'i' ~ idx) }}"
+      loop: "{{ vm_nic_move_nics | selectattr(vm_nic_move_mode ~ '.tag', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }} ({{ bridge_port }})"
+      register: vm_nic_move_taps
+      changed_when: false
+      check_mode: false
+      when:
+        - not ansible_check_mode
+        - "'status: running' in vm_nic_move_after.results[0].stdout"
+
+    - name: Confirm each NIC carries its VLAN
       ansible.builtin.assert:
-        that: (item.item[vm_nic_move_mode].tag | string) in item.stdout
-        fail_msg: "{{ item.item.name }} is not in VLAN {{ item.item[vm_nic_move_mode].tag }}"
+        that: item.stdout is search('(^|\\s)' ~ item.item[vm_nic_move_mode].tag ~ '(\\s|$)', multiline=true)
+        fail_msg: "{{ item.item.name }} is not in VLAN {{ item.item[vm_nic_move_mode].tag }}: {{ item.stdout }}"
         quiet: true
       loop: "{{ vm_nic_move_taps.results | default([]) | selectattr('stdout', 'defined') | list }}"
       loop_control:
