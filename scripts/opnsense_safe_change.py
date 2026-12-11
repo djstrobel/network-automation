@@ -19,14 +19,17 @@ Change file (JSON):
    "changes": [
      {"action": "disable", "uuid": "...", "expect": {"description": "Legacy VPN IKE"}},
      {"action": "delete",  "uuid": "...", "expect": {"description": "Legacy VPN ESP", "sequence": "151"}},
-     {"action": "enable",  "uuid": "..."},
+     {"action": "enable",  "description": "LAB TEST - safe to delete"},
      {"action": "add", "rule": {"description": "Allow DNS to resolver", "interface": "lan", ...}}]}
   "add" is skipped when a rule with the same description already exists.
+  A rule can be named by "uuid" or by its exact "description"; a description must match
+  exactly one rule, otherwise nothing is changed. Use --find to look rules up.
 
 Credentials come from the environment, never from arguments:
   OPNSENSE_URL, OPNSENSE_API_KEY, OPNSENSE_API_SECRET   (System > Access > Users > API keys)
 
 Usage:
+  opnsense_safe_change.py --find "LAB TEST"              # list matching rules (uuid, state, ...)
   opnsense_safe_change.py changes.json                    # dry run: show what would change
   opnsense_safe_change.py changes.json --apply            # apply, then confirm or roll back
   opnsense_safe_change.py changes.json --apply --yes --health-url https://192.0.2.80/health
@@ -113,15 +116,41 @@ def load_changes(path: str) -> dict:
         if ch["action"] == "add":
             if not isinstance(ch.get("rule"), dict) or not ch["rule"].get("description"):
                 raise ValueError(f"change {i}: 'add' needs a rule with a description")
-        elif not ch.get("uuid"):
-            raise ValueError(f"change {i}: '{ch['action']}' needs a uuid")
+        elif not ch.get("uuid") and not ch.get("description"):
+            raise ValueError(f"change {i}: '{ch['action']}' needs a uuid or a description")
     return doc
 
 
 def label(ch: dict) -> str:
     if ch["action"] == "add":
         return f"add     '{ch['rule']['description']}'"
-    return f"{ch['action']:<7} {ch['uuid'][:8]}"
+    if ch.get("uuid"):
+        return f"{ch['action']:<7} {ch['uuid'][:8]}"
+    return f"{ch['action']:<7} '{ch['description']}'"
+
+
+def search_rules(api: Api, phrase: str) -> list[dict]:
+    return api.call("firewall/filter/search_rule", {"searchPhrase": phrase, "rowCount": -1}).get("rows", [])
+
+
+def resolve_uuids(api: Api, changes: list[dict]) -> None:
+    """Fill in "uuid" for changes that name a rule by description. Exactly one rule must match."""
+    for ch in changes:
+        if ch["action"] == "add" or ch.get("uuid"):
+            continue
+        matches = [r for r in search_rules(api, ch["description"]) if r.get("description") == ch["description"]]
+        if len(matches) != 1:
+            raise ValueError(f"description {ch['description']!r} matches {len(matches)} rules, need exactly 1")
+        ch["uuid"] = matches[0]["uuid"]
+
+
+def find(api: Api, phrase: str) -> int:
+    rows = search_rules(api, phrase)
+    for r in rows:
+        state = "enabled " if str(r.get("enabled")) == "1" else "disabled"
+        print(f"{r.get('uuid', '?')}  {state}  {r.get('interface', '') or '-':<10}  {r.get('description', '')}")
+    print(f"{len(rows)} rule(s) match {phrase!r}")
+    return 0
 
 
 def plan_changes(api: Api, changes: list[dict]) -> Plan:
@@ -129,7 +158,7 @@ def plan_changes(api: Api, changes: list[dict]) -> Plan:
     for ch in changes:
         if ch["action"] == "add":
             desc = ch["rule"]["description"]
-            rows = api.call("firewall/filter/search_rule", {"searchPhrase": desc}).get("rows", [])
+            rows = search_rules(api, desc)
             if any(r.get("description") == desc for r in rows):
                 plan.steps.append(Step(ch, "noop", "a rule with this description exists"))
             else:
@@ -220,7 +249,8 @@ def apply_with_rollback(api, plan: Plan, *, confirm, settle: float, health_url=N
 
 def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("change_file")
+    ap.add_argument("change_file", nargs="?")
+    ap.add_argument("--find", metavar="TEXT", help="list rules whose fields contain TEXT, then exit")
     ap.add_argument("--apply", action="store_true", help="make the changes (default: dry run)")
     ap.add_argument("--yes", action="store_true", help="keep the change without asking if health checks pass")
     ap.add_argument("--health-url", help="URL that must answer 2xx after the change")
@@ -232,11 +262,15 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
 
     if args.confirm_timeout >= ROLLBACK_WINDOW - 5:
         ap.error(f"--confirm-timeout must leave time inside the {ROLLBACK_WINDOW} s rollback window")
-    try:
-        doc = load_changes(args.change_file)
-    except (OSError, ValueError) as e:
-        print(f"Bad change file: {e}", file=sys.stderr)
-        return 1
+    if not args.find and not args.change_file:
+        ap.error("give a change file, or --find TEXT")
+    doc = None
+    if not args.find:
+        try:
+            doc = load_changes(args.change_file)
+        except (OSError, ValueError) as e:
+            print(f"Bad change file: {e}", file=sys.stderr)
+            return 1
 
     if api is None:
         try:
@@ -251,9 +285,20 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
             print(f"Missing environment variable {e}", file=sys.stderr)
             return 1
 
+    if args.find:
+        try:
+            return find(api, args.find)
+        except ApiError as e:
+            print(f"Could not search the rules: {e}", file=sys.stderr)
+            return 1
+
     print(doc.get("description", args.change_file))
     try:
+        resolve_uuids(api, doc["changes"])
         plan = plan_changes(api, doc["changes"])
+    except ValueError as e:
+        print(f"Nothing changed: {e}", file=sys.stderr)
+        return 1
     except ApiError as e:
         print(f"Could not read the current rules: {e}", file=sys.stderr)
         return 1

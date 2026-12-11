@@ -88,6 +88,7 @@ ansible-playbook playbooks/switch_trunks.yml --check --diff --ask-vault-pass
 
 ```bash
 export OPNSENSE_URL=https://192.0.2.1 OPNSENSE_API_KEY=... OPNSENSE_API_SECRET=...
+scripts/opnsense_safe_change.py --find "LAB TEST"                         # look up rules (uuid, state)
 scripts/opnsense_safe_change.py examples/opnsense_change.json            # dry run
 scripts/opnsense_safe_change.py examples/opnsense_change.json --apply    # apply, confirm or roll back
 ```

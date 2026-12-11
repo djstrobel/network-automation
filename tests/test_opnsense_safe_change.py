@@ -40,7 +40,9 @@ class FakeApi:
         if path == "firewall/filter/search_rule":
             if self.unreachable:
                 raise osc.ApiError("timeout")
-            return {"rows": list(self.rules.values())}
+            phrase = (body or {}).get("searchPhrase", "")
+            rows = [{"uuid": u, **r} for u, r in self.rules.items() if phrase.lower() in r["description"].lower()]
+            return {"rows": rows}
         if path == "firewall/filter/savepoint":
             return {"revision": "1700000000.1"}
         if path.startswith("firewall/filter/toggle_rule/"):
@@ -149,3 +151,31 @@ def test_bad_change_files_are_refused(change_file, changes):
 def test_confirm_timeout_must_fit_the_rollback_window(change_file):
     with pytest.raises(SystemExit):
         osc.main([change_file(STANDARD), "--confirm-timeout", "60"], api=FakeApi())
+
+
+def test_find_lists_matching_rules(capsys):
+    assert osc.main(["--find", "legacy vpn"], api=FakeApi()) == 0
+    out = capsys.readouterr().out
+    assert U1 in out and U2 in out and U3 not in out
+    assert "2 rule(s) match" in out
+
+
+def test_find_or_change_file_is_required():
+    with pytest.raises(SystemExit):
+        osc.main([], api=FakeApi())
+
+
+def test_rule_named_by_description(change_file):
+    api = FakeApi()
+    changes = [{"action": "enable", "description": "Already off"}]
+    assert osc.main([change_file(changes), "--apply", "--yes", "--settle", "0"], api=api) == 0
+    assert api.rules[U3]["enabled"] == "1"
+
+
+@pytest.mark.parametrize("desc", ["No such rule", "Legacy VPN"])
+def test_description_must_match_exactly_one_rule(change_file, desc):
+    api = FakeApi()
+    api.rules["dup"] = {"description": "Legacy VPN", "enabled": "1", "sequence": "1"}
+    api.rules["dup2"] = {"description": "Legacy VPN", "enabled": "1", "sequence": "2"}
+    assert osc.main([change_file([{"action": "disable", "description": desc}]), "--apply", "--yes"], api=api) == 1
+    assert "firewall/filter/savepoint" not in api.calls and api.mutations() == []
