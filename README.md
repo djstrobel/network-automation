@@ -21,6 +21,7 @@ Built with AI pair-programming (Claude); every piece designed and reviewed by me
 | [`playbooks/proxmox_vm_nic_move.yml`](playbooks/proxmox_vm_nic_move.yml) | Moves a VM's NICs between bridges / VLAN tags live, one at a time | Change-window shape: pre-checks (VLAN seen on the trunk, MAC matches), change, post-checks (nothing pending, tap in the right VLAN), `vm_nic_move_mode=rollback` |
 | [`netbox/seed.yml`](netbox/seed.yml) | Seeds NetBox with VLANs, prefixes, devices, interfaces, cables, cluster, VMs, IPs | Source of truth as code, idempotent, never deletes |
 | [`netbox/netbox_sync.py`](netbox/netbox_sync.py) | Keeps NetBox's VMs (and optionally DHCP leases) in step with Proxmox | Writes only real differences, never deletes (marks offline / deprecated), won't fight the seed or hand edits; dry-run mode |
+| [`scripts/opnsense_monit`](scripts/opnsense_monit) | Two Monit checks for OPNsense: email when any gateway is down (even one in no gateway group, which the stock check ignores), and restart a stuck gateway watcher after a modem comes back | Closes a silent monitoring gap; rate-limited self-heal with no restart loops; exit codes that report the real state; `--dry-run` / `--simulate` test modes |
 | [`scripts/opnsense_safe_change.py`](scripts/opnsense_safe_change.py) | Applies firewall rule changes from a JSON change file | Dry run by default; guards against rules edited since the change was written; automatic rollback (OPNsense savepoint on ≤ 26.1; on 26.7+, which removed that API, the script snapshots and restores the rules itself and verifies), health check, explicit confirmation |
 
 ## Design choices
@@ -57,7 +58,7 @@ Built with AI pair-programming (Claude); every piece designed and reviewed by me
 │   └── linux_p2p_link/
 ├── playbooks/                  # thin wrappers around the roles + the NIC-move change playbook
 ├── netbox/                     # seed playbook + sample data, netbox_sync.py
-├── scripts/                    # opnsense_safe_change.py
+├── scripts/                    # opnsense_safe_change.py, opnsense_monit/ (gateway Monit checks)
 ├── examples/                   # sample inputs for the NIC move and the firewall tool
 ├── tests/                      # pytest + a redaction integration playbook
 ├── .github/workflows/ci.yml    # GitHub Actions
